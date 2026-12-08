@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { CredentialsError } from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { ClaudeRecipeGenerator } from "@/adapters/outbound/claude-recipe-generator";
 import {
@@ -41,6 +41,16 @@ describe("ClaudeRecipeGenerator", () => {
     await expect(
       new ClaudeRecipeGenerator({ client: clientWith(parse) }).generate(request),
     ).rejects.toBeInstanceOf(InvalidModelOutputError);
+  });
+
+  it("explains missing credentials instead of a generic failure", async () => {
+    const parse = vi.fn().mockRejectedValue(new CredentialsError("Could not resolve authentication method."));
+    const error = (await new ClaudeRecipeGenerator({ client: clientWith(parse) })
+      .generate(request)
+      .catch((e: unknown) => e)) as GeneratorUnavailableError;
+    expect(error).toBeInstanceOf(GeneratorUnavailableError);
+    expect(error.message).toMatch(/ANTHROPIC_API_KEY/);
+    expect(error.retryable).toBe(false);
   });
 
   it("maps SDK errors to GeneratorUnavailableError", async () => {

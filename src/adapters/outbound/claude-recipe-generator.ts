@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { CredentialsError } from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import {
   GenerationRefusedError,
@@ -60,8 +60,19 @@ export class ClaudeRecipeGenerator implements RecipeGenerator {
 }
 
 function mapSdkError(error: unknown): Error {
+  // Log the real cause server-side; the client only gets the mapped domain error.
+  console.error("[ClaudeRecipeGenerator]", error);
+  if (error instanceof CredentialsError) {
+    return new GeneratorUnavailableError(
+      "No Claude credentials found. Run `ant auth login` or set ANTHROPIC_API_KEY in .env.local, then restart the server.",
+      false,
+    );
+  }
   if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
-    return new GeneratorUnavailableError("The recipe service is not configured correctly.", false);
+    return new GeneratorUnavailableError("The Claude API rejected the credentials (invalid or revoked API key).", false);
+  }
+  if (error instanceof Anthropic.APIConnectionError) {
+    return new GeneratorUnavailableError("Could not connect to the Claude API. Check your network connection.");
   }
   if (error instanceof Anthropic.RateLimitError) {
     return new GeneratorUnavailableError("Too many requests right now — try again in a moment.");
@@ -72,5 +83,5 @@ function mapSdkError(error: unknown): Error {
   if (error instanceof Anthropic.APIError) {
     return new GeneratorUnavailableError(`The model provider returned an error (${error.status ?? "network"}).`);
   }
-  return new GeneratorUnavailableError("Could not reach the recipe service.");
+  return new GeneratorUnavailableError("The recipe service failed unexpectedly. Check the server logs.");
 }
