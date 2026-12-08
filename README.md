@@ -1,36 +1,82 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Recipe from Fridge
 
-## Getting Started
+List what's in your fridge, get recipes back as **structured JSON** that the UI renders as cards.
+Built with Next.js (App Router), TypeScript, Tailwind and the Claude API.
 
-First, run the development server:
+What it demonstrates:
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- **Structured output** – the domain Zod schema is sent to Claude as `output_config.format` and
+  the response comes back already parsed (`messages.parse`). The use case re-validates it anyway,
+  so a bad model response becomes a typed `502`, never a broken UI.
+- **Prompt design** – a stable, cacheable system prompt with explicit rules (pantry staples,
+  dietary constraints, variety) and a small, tagged user message (`<fridge>`, `<dietary_preferences>`).
+- **Loading and error states** – skeleton cards, cancel, retry for retryable errors only,
+  refusals (`422`), invalid input (`400`), upstream failures (`502/503`).
+
+## Architecture (hexagonal / ports & adapters)
+
+```
+src/
+├── core/                         # no framework or SDK imports
+│   ├── domain/                   # Recipe schema, ingredient rules, domain errors
+│   ├── ports/
+│   │   ├── suggest-recipes.ts    # inbound port (what the outside world may ask)
+│   │   └── recipe-generator.ts   # outbound port (what the core needs)
+│   └── application/
+│       └── suggest-recipes.ts    # use case: normalize → generate → validate
+├── adapters/
+│   ├── inbound/http/             # Web Request/Response ↔ use case, error → status mapping
+│   └── outbound/
+│       ├── claude-recipe-generator.ts   # Claude structured outputs
+│       ├── recipe-prompt.ts             # versioned prompt
+│       └── fake-recipe-generator.ts     # deterministic, offline
+├── composition/container.ts      # wires adapters into ports (env-driven)
+├── app/                          # Next.js: page + thin route handler
+├── components/ ui/               # React UI and the browser API client
+tests/                            # Vitest: use case, adapters, HTTP handler
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Dependencies point inwards: `app → adapters → core`. The core can be tested with a stub generator,
+and the Claude adapter can be swapped for the fake one with an env var.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Running it
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm install
+cp .env.example .env.local
+ant auth login   # or set ANTHROPIC_API_KEY in .env.local
+npm run dev
+```
 
-## Learn More
+No credentials? Run against the fake generator:
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+RECIPE_GENERATOR=fake FAKE_LATENCY_MS=1500 npm run dev
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## API
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+`POST /api/recipes`
 
-## Deploy on Vercel
+```json
+{ "ingredients": ["eggs", "spinach", "feta"], "dietary": ["vegetarian"], "maxRecipes": 3 }
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+| Status | When |
+| --- | --- |
+| 200 | `{ ingredients, recipes: Recipe[] }` |
+| 400 | invalid JSON, no ingredients, unknown dietary preference, `maxRecipes` outside 1–5 |
+| 422 | the model declined the request |
+| 502 | the model answered with data that does not match the schema |
+| 503 | provider unavailable / rate-limited / misconfigured |
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Errors always have the shape `{ "error": { "code", "message", "retryable" } }`.
+
+## Scripts
+
+| Script | |
+| --- | --- |
+| `npm run dev` | dev server |
+| `npm test` | unit tests (no network) |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm run lint` | ESLint |
