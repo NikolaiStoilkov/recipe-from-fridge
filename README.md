@@ -39,6 +39,16 @@ tests/                            # Vitest: use case, adapters, HTTP handler
 Dependencies point inwards: `app → adapters → core`. The core can be tested with a stub generator,
 and the Claude adapter can be swapped for the fake one with an env var.
 
+## Offline mode (no API credits needed)
+
+```bash
+npm run dev:offline   # http://localhost:3000
+```
+
+Uses the deterministic fake generator with ~1.2 s artificial latency, so you can see the loading
+skeletons, cards and error handling without calling Claude. Environment variables set on the
+command line win over `.env.local`.
+
 ## Running it
 
 ```bash
